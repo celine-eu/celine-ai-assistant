@@ -1,6 +1,6 @@
 """Identity extraction, as the code does it today.
 
-Nothing here verifies a signature: `_verify_jwt` is `python-jose` and the JWKS fetch is
+Nothing here verifies a signature: `_verify_jwt` is `PyJWT` and the JWKS fetch is
 `httpx`, both outside this repository. What is ours — and what these pin — is the order
 the token is looked for in, the trusted-header path, and what happens when verification
 fails.
@@ -382,16 +382,14 @@ def test_user_info_of_an_identity_with_no_claims_is_empty_but_not_an_error():
 # and auth._verify_jwt.
 
 import pytest as _pytest
-from jose import jwt as _jose_jwt
+import jwt as _pyjwt
 
 from celine.assistant import auth as _auth
 from celine.assistant.auth import _jwks_url_from_token, _verify_jwt
 
 
-def _token(iss: str = "https://issuer.test", alg: str = "RS256") -> str:
-    return _jose_jwt.encode(
-        {"iss": iss, "sub": "x"}, "secret", algorithm="HS256", headers={"alg": alg}
-    )
+def _token(iss: str = "https://issuer.test") -> str:
+    return _pyjwt.encode({"iss": iss, "sub": "x"}, "secret", algorithm="HS256")
 
 
 async def test_unconfigured_verification_refuses_the_tokens_own_issuer(monkeypatch):
@@ -468,10 +466,8 @@ def test_the_verification_algorithm_is_pinned_not_taken_from_the_header(monkeypa
 
     monkeypatch.setattr(_auth.jwt, "decode", _fake_decode)
 
-    jwks = {"keys": [{"kid": "k1"}]}
-    token = _jose_jwt.encode(
-        {"sub": "x"}, "secret", algorithm="HS256", headers={"kid": "k1", "alg": "HS256"}
-    )
+    jwks = _jwks_of(_rsa_key(), "k1")
+    token = _pyjwt.encode({"sub": "x"}, "secret", algorithm="HS256", headers={"kid": "k1"})
     _verify_jwt(token, jwks)
 
     assert captured["algorithms"] == ["RS256"]
@@ -540,7 +536,7 @@ def _token_of(key, kid: str, **claims) -> str:
         "typ": "Bearer",
         **claims,
     }
-    return _jose_jwt.encode(body, pem, algorithm="RS256", headers={"kid": kid})
+    return _pyjwt.encode(body, pem, algorithm="RS256", headers={"kid": kid})
 
 
 @_pytest.fixture
@@ -561,7 +557,7 @@ def test_an_id_token_forwarded_as_a_bearer_is_refused(_configured):
     """An ID token carries `at_hash` and comes without the access token it hashes.
     @verifies REQ-0002"""
     key = _rsa_key()
-    with _pytest.raises(Exception):
+    with _pytest.raises(_auth.AuthError, match="ID token"):
         _verify_jwt(_token_of(key, "k1", typ="ID", at_hash="sM2dL1nQ7fYx0y9sJ1oYkA"), _jwks_of(key, "k1"))
 
 
@@ -596,15 +592,15 @@ def test_a_token_signed_hs256_is_refused_against_the_rsa_key_set(_configured):
     )
     body = {"iss": _ISSUER, "aud": "oauth2_proxy", "sub": "user-1", "exp": int(_time.time()) + 300}
     try:
-        forged = _jose_jwt.encode(body, public_pem.decode(), algorithm="HS256", headers={"kid": "k1"})
-    except Exception:  # python-jose refuses an asymmetric key as an HMAC secret
-        forged = _jose_jwt.encode(body, "anything", algorithm="HS256", headers={"kid": "k1"})
+        forged = _pyjwt.encode(body, public_pem.decode(), algorithm="HS256", headers={"kid": "k1"})
+    except Exception:  # PyJWT refuses an asymmetric key as an HMAC secret
+        forged = _pyjwt.encode(body, "anything", algorithm="HS256", headers={"kid": "k1"})
     with _pytest.raises(Exception):
         _verify_jwt(forged, _jwks_of(key, "k1"))
 
 
 # A configured audience or issuer must be present in the token, not merely match when
-# present: python-jose skips the `aud`/`iss` comparison for a token without the claim.
+# present: python-jose, the previous verifier, skipped the comparison for a token without it.
 # Keycloak issues such tokens — a service account with no audience mapper gets a
 # client-credentials token with no `aud` — so these sign real RS256 tokens without them.
 
@@ -616,7 +612,7 @@ def _token_without(key, kid: str, *missing: str) -> str:
     body = {"iss": _ISSUER, "aud": "oauth2_proxy", "sub": "user-1", "exp": int(_time.time()) + 300}
     for claim in missing:
         body.pop(claim)
-    return _jose_jwt.encode(body, pem, algorithm="RS256", headers={"kid": kid})
+    return _pyjwt.encode(body, pem, algorithm="RS256", headers={"kid": kid})
 
 
 def test_a_token_without_an_audience_is_refused(_configured):

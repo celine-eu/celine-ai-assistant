@@ -10,7 +10,7 @@ import httpx
 from celine.sdk.auth import is_platform_admin as _claims_hold_platform_admin
 from celine.sdk.auth import organization_groups, realm_roles
 from fastapi import HTTPException, Request
-from jose import jwt
+import jwt
 from pydantic import BaseModel, Field
 
 from .settings import settings
@@ -254,7 +254,8 @@ def _user_id_from_claims(claims: dict[str, Any]) -> str | None:
 
 
 def _unverified_issuer(token: str) -> str | None:
-    claims = jwt.get_unverified_claims(token)
+    # Read only to choose the trust anchor; the claims are verified by `_verify_jwt`.
+    claims = jwt.decode(token, options={"verify_signature": False})
     iss = claims.get("iss")
     return iss if isinstance(iss, str) and iss else None
 
@@ -301,20 +302,25 @@ def _verify_jwt(token: str, jwks: dict[str, Any]) -> dict[str, Any]:
     if not kid:
         raise AuthError("JWT missing kid header")
 
-    jwk = _select_jwk(jwks, kid)
+    key = jwt.PyJWK(_select_jwk(jwks, kid)).key
 
     issuer = settings.oauth2_issuer
     audience = settings.oauth2_audience
     # Algorithms are pinned by configuration, never taken from the token header: a
     # caller must not be able to choose the algorithm their token is verified against.
     #
-    # A configured audience must also be present: python-jose compares `aud` only when
-    # the token carries one, so a token with no `aud` at all (a service account's
-    # client-credentials token, say) passed the audience check. A token without `exp`
-    # would likewise never expire.
-    return jwt.decode(
+    # A configured audience or issuer must also be present in the token, not merely match
+    # when present: a token with no `aud` at all (a service account's client-credentials
+    # token, say) must not pass the audience check. A token without `exp` would never
+    # expire.
+    required = ["exp"]
+    if audience is not None:
+        required.append("aud")
+    if issuer is not None:
+        required.append("iss")
+    claims = jwt.decode(
         token,
-        jwk,
+        key,
         algorithms=settings.oauth2_algorithms,
         issuer=issuer,
         audience=audience,
@@ -322,11 +328,14 @@ def _verify_jwt(token: str, jwks: dict[str, Any]) -> dict[str, Any]:
             "verify_signature": True,
             "verify_aud": audience is not None,
             "verify_iss": issuer is not None,
-            "require_aud": audience is not None,
-            "require_iss": issuer is not None,
-            "require_exp": True,
+            "require": required,
         },
     )
+    # An ID token is not an access token. It carries `at_hash`, the hash of an access
+    # token it was issued with and that never accompanies it here, so it is refused.
+    if "at_hash" in claims:
+        raise AuthError("an ID token is not accepted as an access token")
+    return claims
 
 
 def _trusted_identity_from_headers(request: Request) -> UserIdentity | None:

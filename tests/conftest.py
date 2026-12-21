@@ -515,7 +515,7 @@ OUTSIDER_ID = "dave"
 class TokenIssuer:
     """Access tokens that verify, each carrying the claims it was issued with.
 
-    Signing a real JWT and serving a JWKS would be testing `python-jose` and `httpx`;
+    Signing a real JWT and serving a JWKS would be testing `PyJWT` and `httpx`;
     the crypto and the network are faked instead, and what remains under test is what
     this repository does with the claims — which is where the community comes from.
     """
