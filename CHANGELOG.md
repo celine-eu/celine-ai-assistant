@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v1.7.2 (2026-12-21)
+
+### Bug Fixes
+
+- **auth**: Verify tokens with PyJWT, drop python-jose; pillow 13, nltk 3.10
+  ([`3459a01`](https://github.com/celine-eu/celine-ai-assistant/commit/3459a018d79976706e94aa3cdd514e4390965b68))
+
+
 ## v1.7.1 (2026-10-26)
 
 ### Bug Fixes
