@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v1.7.3 (2026-12-22)
+
+### Bug Fixes
+
+- **deps**: Anyio and certifi to their CVE-fixed releases
+  ([`da1f1c8`](https://github.com/celine-eu/celine-ai-assistant/commit/da1f1c82fe86494186c0761a52ae631000781232))
+
+
 ## v1.7.2 (2026-12-21)
 
 ### Bug Fixes
